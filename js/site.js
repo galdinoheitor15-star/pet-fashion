@@ -8,7 +8,7 @@ ScrollTrigger.config({ ignoreMobileResize: true });
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const toque = matchMedia('(pointer: coarse)').matches;
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const emPe = () => matchMedia('(max-width:899px) and (orientation:portrait)').matches;
+const emPe = () => matchMedia('(max-width:899px)').matches && !matchMedia('(orientation:landscape)').matches;
 const ZAP = 'https://wa.me/5562984643296?text=';
 const { interpolate: lerp, clamp } = gsap.utils, trecho = (a, b, v) => clamp(0, 1, (v - a) / (b - a));
 const suave = gsap.parseEase('power2.inOut');
@@ -75,7 +75,7 @@ function desenhar() {
   palco.style.backgroundColor = A(trecho(.16, .4, p));
   const t = trecho(.03, .3, p);
   txt.style.transform = `translate3d(0,${(-t * H * .5).toFixed(1)}px,0)`; txt.style.opacity = 1 - trecho(.04, .22, p);
-  txt.style.visibility = t >= 1 ? 'hidden' : 'visible';
+  txt.style.visibility = p >= .22 ? 'hidden' : 'visible';
   dupla.style.transform = `translate3d(0,${(suave(trecho(.06, .4, p)) * H * 1.05).toFixed(1)}px,0)`;
   dupla.style.visibility = p > .42 ? 'hidden' : 'visible';
   const f = trecho(.34, .5, p); frase.style.opacity = f; frase.style.transform = `translateY(${(1 - f) * 40}px)`;
@@ -84,17 +84,19 @@ function desenhar() {
     l.style.opacity = o; l.style.transform = `translateY(${(1 - Math.min(1, o)) * 30}px)`;
   });
 }
-if (!calmo) gsap.to(est, { p: 1, ease: 'none', onUpdate: desenhar, scrollTrigger: { trigger: '.inicio', start: 'top top', end: 'bottom bottom', scrub: .5 } });
+const voo = calmo ? null : gsap.to(est, { p: 1, ease: 'none', onUpdate: desenhar, scrollTrigger: { trigger: '.inicio', start: 'top top', end: 'bottom bottom', scrub: .5 } });
 let largura = innerWidth;
 addEventListener('resize', () => { if (innerWidth === largura && toque) return; largura = innerWidth; medir(); desenhar(); });
+addEventListener('orientationchange', () => setTimeout(() => { largura = innerWidth; medir(); desenhar(); ScrollTrigger.refresh(); }, 350));
 
 /* ---------- Abertura: tudo borrado até os óculos caírem no rosto ---------- */
 function abrir() {
   if (calmo || scrollY > 50) return;
   const cena = $('[data-cena]'), atras = $$('main, .topo, .zap, .rodape, .pular');
   lenis.stop(); atras.forEach(x => { x.inert = true; });
-  const solta = () => { gsap.set([cena, ...ocs], { clearProps: 'filter,transform' }); lenis.start(); atras.forEach(x => { x.inert = false; }); medir(); desenhar(); };
+  const solta = () => { clearTimeout(trava); gsap.set([cena, ...ocs], { clearProps: 'filter,transform' }); lenis.start(); atras.forEach(x => { x.inert = false; }); medir(); desenhar(); };
   const b = toque ? 9 : 16;
+  const trava = setTimeout(() => { tl.kill(); solta(); }, 5000); // se a abertura travar, libera a página
   const tl = gsap.timeline()
     .set(cena, { filter: `blur(${b}px)` })
     .from(dupla, { yPercent: 14, duration: 1, ease: 'power3.out', clearProps: 'transform' }, 0)
@@ -128,16 +130,19 @@ function atualizar() {
   if (s !== servicoAntes) { servicoAntes = s; ficha.obs.value = ''; } // a pergunta muda com o serviço
   obsRot.textContent = ROTULO[s];
   tarde.textContent = $('[name=dia]').value === 'sábado' ? 'Tarde, até 14h' : 'Tarde';
-  const d = new FormData(ficha), v = n => d.get(n).trim().replace(/[.\s]+$/, '');
-  const m = `Oi, Pet Fashion! Quero agendar ${s} para meu ${d.get('pet')}${v('nome') ? `, ${v('nome')}` : ''}${v('raca') ? ` (${v('raca')})` : ''}.${v('obs') ? ` ${v('obs')}.` : ''} Melhor horário: ${d.get('dia')} ${d.get('periodo')}.`;
+  const d = new FormData(ficha), v = n => d.get(n).trim();
+  const m = `Oi, Pet Fashion! Quero agendar ${s} para meu ${d.get('pet')}${v('nome') ? `, ${v('nome')}` : ''}${v('raca') ? ` (${v('raca')})` : ''}.${v('obs') ? ` ${v('obs')}${/[.!?]$/.test(v('obs')) ? '' : '.'}` : ''} Melhor horário: ${d.get('dia')} ${d.get('periodo')}.`;
   balao.textContent = m; enviar.href = ZAP + encodeURIComponent(m);
 }
 ficha.addEventListener('input', atualizar);
+// o navegador pode devolver os campos preenchidos ao voltar para a página
+addEventListener('pageshow', () => { servicoAntes = new FormData(ficha).get('servico'); atualizar(); });
 ficha.addEventListener('submit', e => e.preventDefault());
 ficha.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input[type=text]')) { e.preventDefault(); enviar.click(); } });
 atualizar();
 
-const falhou = () => { $$('[inert]').forEach(x => { x.inert = false; }); lenis?.start(); window.__pronto = true; };
-Promise.all([document.fonts.ready, ...$$('.rosto img').map(i => i.decode().catch(() => {}))])
-  .then(() => { document.documentElement.classList.add('js'); medir(); desenhar(); ScrollTrigger.refresh(); abrir(); window.__pronto = true; }).catch(falhou);
+const falhou = () => { gsap.set('[data-cena]', { clearProps: 'filter' }); $$('[inert]').forEach(x => { x.inert = false; }); lenis?.start(); window.__pronto = true; };
+const tudo = Promise.all([document.fonts.ready, ...$$('.rosto img').map(i => i.decode().catch(() => {}))]);
+Promise.race([tudo, new Promise(r => setTimeout(r, 4000))]) // em rede lenta, começa sem esperar tudo
+  .then(() => { document.documentElement.classList.add('js'); ScrollTrigger.refresh(); if (voo) { voo.progress(voo.scrollTrigger.progress); est.p = voo.scrollTrigger.progress; } medir(); desenhar(); abrir(); window.__pronto = true; }).catch(falhou);
 addEventListener('load', () => ScrollTrigger.refresh());
